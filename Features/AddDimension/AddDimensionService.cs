@@ -43,9 +43,9 @@ public class AddDimensionService : IExternalEventHandler
             XYZ beamDir = (beamEnd - beamStart).Normalize();
 
             var intersectingColumns = _revitRepositoryQuery.GetIntersectingColumns(doc, beam);
-            if (intersectingColumns.Count < 2)
+            if (intersectingColumns.Count < 1)
             {
-                TaskDialog.Show("Info", "At least two columns must intersect with the beam");
+                TaskDialog.Show("Info", "At least one column must intersect with the beam");
                 return;
             }
 
@@ -63,9 +63,9 @@ public class AddDimensionService : IExternalEventHandler
 
             try
             {
-                int dimensionCount = CreateDimensionsBetweenColumns(doc, sectionView, columnReferences);
+                bool dimensionCreated = CreateContinuousDimension(doc, sectionView, columnReferences);
 
-                if (dimensionCount == 0)
+                if (!dimensionCreated)
                 {
                     transaction.RollBack();
                     TaskDialog.Show("Info", "No valid column faces found for dimensions");
@@ -73,7 +73,7 @@ public class AddDimensionService : IExternalEventHandler
                 }
 
                 transaction.Commit();
-                TaskDialog.Show("Success", $"Added {dimensionCount} dimensions");
+                TaskDialog.Show("Success", "Added continuous dimension");
             }
             catch (Exception ex)
             {
@@ -121,43 +121,52 @@ public class AddDimensionService : IExternalEventHandler
         return result;
     }
 
-    private static int CreateDimensionsBetweenColumns(
+    private static bool CreateContinuousDimension(
         Document doc,
         ViewSection view,
         IReadOnlyList<ColumnDimensionReferences?> columns)
     {
-        int dimensionCount = 0;
-        double shortCurveTolerance = doc.Application.ShortCurveTolerance;
+        var references = new List<ColumnFaceReference>(columns.Count * 2);
 
-        for (int i = 0; i < columns.Count - 1; i++)
+        foreach (var column in columns)
         {
-            var left = columns[i];
-            var right = columns[i + 1];
-
-            if (left == null || right == null)
+            if (column == null)
                 continue;
 
-            if (left.EndPoint.DistanceTo(right.StartPoint) <= shortCurveTolerance)
-                continue;
-
-            var dimensionLine = Line.CreateBound(left.EndPoint, right.StartPoint);
-
-            var refArray = new ReferenceArray();
-            refArray.Append(left.EndReference);
-            refArray.Append(right.StartReference);
-
-            try
-            {
-                if (doc.Create.NewDimension(view, dimensionLine, refArray) != null)
-                    dimensionCount++;
-            }
-            catch
-            {
-                // Keep processing remaining column pairs when one pair cannot be dimensioned.
-            }
+            references.Add(column.Start);
+            references.Add(column.End);
         }
 
-        return dimensionCount;
+        if (references.Count < 2)
+            return false;
+
+        references.Sort((left, right) => left.Projection.CompareTo(right.Projection));
+
+        var refArray = new ReferenceArray();
+        ColumnFaceReference? first = null;
+        ColumnFaceReference? previous = null;
+
+        foreach (var reference in references)
+        {
+            if (previous != null &&
+                reference.Point.DistanceTo(previous.Point) <= doc.Application.ShortCurveTolerance)
+            {
+                continue;
+            }
+
+            first ??= reference;
+            refArray.Append(reference.Reference);
+            previous = reference;
+        }
+
+        if (refArray.Size < 2 || first == null || previous == null)
+            return false;
+
+        if (first.Point.DistanceTo(previous.Point) <= doc.Application.ShortCurveTolerance)
+            return false;
+
+        var dimensionLine = Line.CreateBound(first.Point, previous.Point);
+        return doc.Create.NewDimension(view, dimensionLine, refArray) != null;
     }
 
     private static ColumnDimensionReferences? TryGetColumnDimensionReferences(
@@ -179,7 +188,7 @@ public class AddDimensionService : IExternalEventHandler
 
         return start == null || end == null
             ? null
-            : new ColumnDimensionReferences(start.Reference, start.Point, end.Reference, end.Point);
+            : new ColumnDimensionReferences(start, end);
     }
 
     private static void CaptureDimensionFace(
@@ -243,9 +252,5 @@ public class AddDimensionService : IExternalEventHandler
 
     private sealed record ColumnFaceReference(Reference Reference, XYZ Point, double Projection);
 
-    private sealed record ColumnDimensionReferences(
-        Reference StartReference,
-        XYZ StartPoint,
-        Reference EndReference,
-        XYZ EndPoint);
+    private sealed record ColumnDimensionReferences(ColumnFaceReference Start, ColumnFaceReference End);
 }
