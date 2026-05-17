@@ -7,6 +7,7 @@ namespace HQPRVTAI.Features.AddDimension;
 public class AddDimensionService : IExternalEventHandler
 {
     private const double ParallelFaceTolerance = 0.95;
+    private const double OneMeterInFeet = 1000.0 / 304.8;
 
     private readonly ExternalEvent _event;
     private readonly IRevitRepositoryQuery _revitRepositoryQuery;
@@ -41,7 +42,6 @@ public class AddDimensionService : IExternalEventHandler
             XYZ beamStart = beamLine.GetEndPoint(0);
             XYZ beamEnd = beamLine.GetEndPoint(1);
             XYZ beamDir = (beamEnd - beamStart).Normalize();
-
             var intersectingColumns = _revitRepositoryQuery.GetIntersectingColumns(doc, beam);
             if (intersectingColumns.Count < 1)
             {
@@ -56,6 +56,13 @@ public class AddDimensionService : IExternalEventHandler
                 return;
             }
 
+            BoundingBoxXYZ? beamBox = beam.get_BoundingBox(sectionView);
+            if (beamBox == null)
+            {
+                TaskDialog.Show("Error", "Could not read beam bounding box in active section view");
+                return;
+            }
+
             var columnReferences = GetColumnDimensionReferences(intersectingColumns, beamDir, beamStart);
 
             using var transaction = new Transaction(doc, "Add Beam Dimension");
@@ -64,8 +71,22 @@ public class AddDimensionService : IExternalEventHandler
             try
             {
                 bool dimensionCreated = CreateContinuousDimension(doc, sectionView, columnReferences);
+                bool topDimensionCreated = CreateTopCutDimension(
+                    doc,
+                    sectionView,
+                    columnReferences,
+                    beamStart,
+                    beamDir,
+                    beamBox.Max.Z + OneMeterInFeet);
+                bool bottomDimensionCreated = CreateBottomCutDimension(
+                    doc,
+                    sectionView,
+                    columnReferences,
+                    beamStart,
+                    beamDir,
+                    beamBox.Min.Z - OneMeterInFeet);
 
-                if (!dimensionCreated)
+                if (!dimensionCreated && !topDimensionCreated && !bottomDimensionCreated)
                 {
                     transaction.RollBack();
                     TaskDialog.Show("Info", "No valid column faces found for dimensions");
@@ -73,7 +94,7 @@ public class AddDimensionService : IExternalEventHandler
                 }
 
                 transaction.Commit();
-                TaskDialog.Show("Success", "Added continuous dimension");
+                TaskDialog.Show("Success", "Added continuous and reinforcement cut dimensions");
             }
             catch (Exception ex)
             {
@@ -167,6 +188,177 @@ public class AddDimensionService : IExternalEventHandler
 
         var dimensionLine = Line.CreateBound(first.Point, previous.Point);
         return doc.Create.NewDimension(view, dimensionLine, refArray) != null;
+    }
+
+    private static bool CreateTopCutDimension(
+        Document doc,
+        ViewSection view,
+        IReadOnlyList<ColumnDimensionReferences?> columns,
+        XYZ beamStart,
+        XYZ beamDir,
+        double dimensionZ)
+    {
+        var orderedColumns = GetOrderedColumns(columns);
+        if (orderedColumns.Count < 2)
+            return false;
+
+        var references = new List<ColumnFaceReference>();
+        for (int i = 0; i < orderedColumns.Count - 1; i++)
+        {
+            var left = orderedColumns[i];
+            var right = orderedColumns[i + 1];
+
+            double startProjection = left.End.Projection;
+            double endProjection = right.Start.Projection;
+            if (endProjection <= startProjection)
+                continue;
+
+            references.Add(left.End);
+            references.Add(CreateStationReference(doc, view, beamStart, beamDir, startProjection, endProjection, 0.25, dimensionZ, "Top cut 1/4"));
+            references.Add(CreateStationReference(doc, view, beamStart, beamDir, startProjection, endProjection, 0.50, dimensionZ, "Top cut 1/2"));
+            references.Add(CreateStationReference(doc, view, beamStart, beamDir, startProjection, endProjection, 0.75, dimensionZ, "Top cut 3/4"));
+            references.Add(right.Start);
+        }
+
+        return CreateDimensionFromReferences(doc, view, references, beamStart, beamDir, dimensionZ);
+    }
+
+    private static bool CreateBottomCutDimension(
+        Document doc,
+        ViewSection view,
+        IReadOnlyList<ColumnDimensionReferences?> columns,
+        XYZ beamStart,
+        XYZ beamDir,
+        double dimensionZ)
+    {
+        var faceReferences = GetOrderedFaceReferences(columns);
+        if (faceReferences.Count < 2)
+            return false;
+
+        var references = new List<ColumnFaceReference>();
+        for (int i = 0; i < faceReferences.Count - 1; i++)
+        {
+            var left = faceReferences[i];
+            var right = faceReferences[i + 1];
+
+            if (right.Projection <= left.Projection)
+                continue;
+
+            references.Add(left);
+            references.Add(CreateStationReference(doc, view, beamStart, beamDir, left.Projection, right.Projection, 1.0 / 6.0, dimensionZ, "Bottom cut 1/6"));
+            references.Add(CreateStationReference(doc, view, beamStart, beamDir, left.Projection, right.Projection, 5.0 / 6.0, dimensionZ, "Bottom cut 5/6"));
+            references.Add(right);
+        }
+
+        return CreateDimensionFromReferences(doc, view, references, beamStart, beamDir, dimensionZ);
+    }
+
+    private static bool CreateDimensionFromReferences(
+        Document doc,
+        ViewSection view,
+        IReadOnlyList<ColumnFaceReference> references,
+        XYZ beamStart,
+        XYZ beamDir,
+        double dimensionZ)
+    {
+        if (references.Count < 2)
+            return false;
+
+        var orderedReferences = references
+            .OrderBy(reference => reference.Projection)
+            .ToList();
+
+        var refArray = new ReferenceArray();
+        ColumnFaceReference? first = null;
+        ColumnFaceReference? previous = null;
+
+        foreach (var reference in orderedReferences)
+        {
+            if (previous != null &&
+                reference.Point.DistanceTo(previous.Point) <= doc.Application.ShortCurveTolerance)
+            {
+                continue;
+            }
+
+            first ??= reference;
+            refArray.Append(reference.Reference);
+            previous = reference;
+        }
+
+        if (refArray.Size < 2 || first == null || previous == null)
+            return false;
+
+        XYZ start = GetPointAtProjection(beamStart, beamDir, first.Projection, dimensionZ);
+        XYZ end = GetPointAtProjection(beamStart, beamDir, previous.Projection, dimensionZ);
+
+        if (start.DistanceTo(end) <= doc.Application.ShortCurveTolerance)
+            return false;
+
+        var dimensionLine = Line.CreateBound(start, end);
+        return doc.Create.NewDimension(view, dimensionLine, refArray) != null;
+    }
+
+    private static ColumnFaceReference CreateStationReference(
+        Document doc,
+        ViewSection view,
+        XYZ beamStart,
+        XYZ beamDir,
+        double startProjection,
+        double endProjection,
+        double ratio,
+        double dimensionZ,
+        string name)
+    {
+        double projection = startProjection + (endProjection - startProjection) * ratio;
+        XYZ origin = GetPointAtProjection(beamStart, beamDir, projection, dimensionZ);
+        XYZ vertical = XYZ.BasisZ;
+
+        var referencePlane = doc.Create.NewReferencePlane(
+            origin - vertical,
+            origin + vertical,
+            beamDir,
+            view);
+
+        referencePlane.Name = $"{name} - {projection:0.###}";
+
+        return new ColumnFaceReference(referencePlane.GetReference(), origin, projection);
+    }
+
+    private static List<ColumnDimensionReferences> GetOrderedColumns(
+        IReadOnlyList<ColumnDimensionReferences?> columns)
+    {
+        var result = new List<ColumnDimensionReferences>();
+        foreach (var column in columns)
+        {
+            if (column != null)
+                result.Add(column);
+        }
+
+        result.Sort((left, right) => left.Start.Projection.CompareTo(right.Start.Projection));
+        return result;
+    }
+
+    private static List<ColumnFaceReference> GetOrderedFaceReferences(
+        IReadOnlyList<ColumnDimensionReferences?> columns)
+    {
+        var result = new List<ColumnFaceReference>(columns.Count * 2);
+        foreach (var column in columns)
+        {
+            if (column == null)
+                continue;
+
+            result.Add(column.Start);
+            result.Add(column.End);
+        }
+
+        result.Sort((left, right) => left.Projection.CompareTo(right.Projection));
+        return result;
+    }
+
+    private static XYZ GetPointAtProjection(XYZ beamStart, XYZ beamDir, double projection, double z)
+    {
+        XYZ projectedPoint = beamStart + beamDir * projection;
+        return new XYZ(projectedPoint.X, projectedPoint.Y, z);
     }
 
     private static ColumnDimensionReferences? TryGetColumnDimensionReferences(
