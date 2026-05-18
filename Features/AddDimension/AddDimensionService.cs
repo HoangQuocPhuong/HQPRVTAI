@@ -67,6 +67,7 @@ public class AddDimensionService : IExternalEventHandler
             }
 
             var columnReferences = GetColumnDimensionReferences(intersectingColumns, beamDir, beamStart);
+            var beamReferences = TryGetBeamEndReferences(beam, sectionView, beamDir, beamStart);
 
             using var transaction = new Transaction(doc, "Add Beam Dimension");
             transaction.Start();
@@ -74,7 +75,7 @@ public class AddDimensionService : IExternalEventHandler
             try
             {
                 FamilySymbol referenceFamilySymbol = GetOrLoadReferenceFamilySymbol(doc);
-                bool dimensionCreated = CreateContinuousDimension(doc, sectionView, columnReferences);
+                bool dimensionCreated = CreateContinuousDimension(doc, sectionView, columnReferences, beamReferences);
                 bool topDimensionCreated = CreateTopCutDimension(
                     doc,
                     sectionView,
@@ -148,12 +149,54 @@ public class AddDimensionService : IExternalEventHandler
         return result;
     }
 
+    private static BeamEndReferences? TryGetBeamEndReferences(
+        Element beam,
+        View view,
+        XYZ beamDir,
+        XYZ beamStart)
+    {
+        var options = new Options
+        {
+            ComputeReferences = true,
+            IncludeNonVisibleObjects = false,
+            DetailLevel = ViewDetailLevel.Medium,
+            View = view
+        };
+
+        ColumnFaceReference? start = null;
+        ColumnFaceReference? end = null;
+
+        foreach (var solid in GetSolids(beam.get_Geometry(options)))
+        {
+            foreach (Face face in solid.Faces)
+            {
+                CaptureDimensionFace(face, beamDir, beamStart, ref start, ref end);
+            }
+        }
+
+        return start == null || end == null
+            ? null
+            : new BeamEndReferences(start, end);
+    }
+
     private static bool CreateContinuousDimension(
         Document doc,
         ViewSection view,
-        IReadOnlyList<ColumnDimensionReferences?> columns)
+        IReadOnlyList<ColumnDimensionReferences?> columns,
+        BeamEndReferences? beamReferences)
     {
         var references = new List<ColumnFaceReference>(columns.Count * 2);
+
+        var orderedColumns = GetOrderedColumns(columns);
+        if (orderedColumns.Count > 0 && beamReferences != null)
+        {
+            double tolerance = doc.Application.ShortCurveTolerance;
+            if (beamReferences.Start.Projection < orderedColumns[0].Start.Projection - tolerance)
+                references.Add(beamReferences.Start);
+
+            if (beamReferences.End.Projection > orderedColumns[^1].End.Projection + tolerance)
+                references.Add(beamReferences.End);
+        }
 
         foreach (var column in columns)
         {
@@ -209,7 +252,11 @@ public class AddDimensionService : IExternalEventHandler
         if (orderedColumns.Count < 2)
             return false;
 
-        var references = new List<ColumnFaceReference>();
+        var references = new List<ColumnFaceReference>
+        {
+            orderedColumns[0].Start
+        };
+
         for (int i = 0; i < orderedColumns.Count - 1; i++)
         {
             var left = orderedColumns[i];
@@ -232,6 +279,8 @@ public class AddDimensionService : IExternalEventHandler
                 dimensionZ));
             references.Add(right.Start);
         }
+
+        references.Add(orderedColumns[^1].End);
 
         return CreateDimensionFromReferences(doc, view, references, beamStart, beamDir, dimensionZ);
     }
@@ -609,5 +658,7 @@ public class AddDimensionService : IExternalEventHandler
     private sealed record ColumnFaceReference(Reference Reference, XYZ Point, double Projection);
 
     private sealed record ColumnDimensionReferences(ColumnFaceReference Start, ColumnFaceReference End);
+
+    private sealed record BeamEndReferences(ColumnFaceReference Start, ColumnFaceReference End);
 
 }
