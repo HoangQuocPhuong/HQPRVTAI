@@ -6,8 +6,10 @@ namespace HQPRVTAI.Features.AddDimension;
 
 public class AddDimensionService : IExternalEventHandler
 {
+    private const string ReferenceFamilyFileName = "M_Beam Ref.rfa";
+    private const string ReferenceFamilyRelativePath = @"Resources\M_Beam Ref.rfa";
     private const double ParallelFaceTolerance = 0.95;
-    private const double DetailLineHalfLength = 300.0 / 304.8;
+    private const double PerpendicularLineTolerance = 0.2;
     private const double OneMeterInFeet = 1000.0 / 304.8;
 
     private readonly ExternalEvent _event;
@@ -71,10 +73,12 @@ public class AddDimensionService : IExternalEventHandler
 
             try
             {
+                FamilySymbol referenceFamilySymbol = GetOrLoadReferenceFamilySymbol(doc);
                 bool dimensionCreated = CreateContinuousDimension(doc, sectionView, columnReferences);
                 bool topDimensionCreated = CreateTopCutDimension(
                     doc,
                     sectionView,
+                    referenceFamilySymbol,
                     columnReferences,
                     beamStart,
                     beamDir,
@@ -82,6 +86,7 @@ public class AddDimensionService : IExternalEventHandler
                 bool bottomDimensionCreated = CreateBottomCutDimension(
                     doc,
                     sectionView,
+                    referenceFamilySymbol,
                     columnReferences,
                     beamStart,
                     beamDir,
@@ -194,6 +199,7 @@ public class AddDimensionService : IExternalEventHandler
     private static bool CreateTopCutDimension(
         Document doc,
         ViewSection view,
+        FamilySymbol referenceFamilySymbol,
         IReadOnlyList<ColumnDimensionReferences?> columns,
         XYZ beamStart,
         XYZ beamDir,
@@ -215,9 +221,15 @@ public class AddDimensionService : IExternalEventHandler
                 continue;
 
             references.Add(left.End);
-            references.Add(CreateStationDetailLineReference(doc, view, beamStart, beamDir, startProjection, endProjection, 0.25, dimensionZ));
-            references.Add(CreateStationDetailLineReference(doc, view, beamStart, beamDir, startProjection, endProjection, 0.50, dimensionZ));
-            references.Add(CreateStationDetailLineReference(doc, view, beamStart, beamDir, startProjection, endProjection, 0.75, dimensionZ));
+            references.AddRange(CreateReferenceFamilyLineReferences(
+                doc,
+                view,
+                referenceFamilySymbol,
+                beamStart,
+                beamDir,
+                startProjection,
+                endProjection,
+                dimensionZ));
             references.Add(right.Start);
         }
 
@@ -227,6 +239,7 @@ public class AddDimensionService : IExternalEventHandler
     private static bool CreateBottomCutDimension(
         Document doc,
         ViewSection view,
+        FamilySymbol referenceFamilySymbol,
         IReadOnlyList<ColumnDimensionReferences?> columns,
         XYZ beamStart,
         XYZ beamDir,
@@ -246,8 +259,15 @@ public class AddDimensionService : IExternalEventHandler
                 continue;
 
             references.Add(left);
-            references.Add(CreateStationDetailLineReference(doc, view, beamStart, beamDir, left.Projection, right.Projection, 1.0 / 6.0, dimensionZ));
-            references.Add(CreateStationDetailLineReference(doc, view, beamStart, beamDir, left.Projection, right.Projection, 5.0 / 6.0, dimensionZ));
+            references.AddRange(CreateReferenceFamilyLineReferences(
+                doc,
+                view,
+                referenceFamilySymbol,
+                beamStart,
+                beamDir,
+                left.Projection,
+                right.Projection,
+                dimensionZ));
             references.Add(right);
         }
 
@@ -299,29 +319,173 @@ public class AddDimensionService : IExternalEventHandler
         return doc.Create.NewDimension(view, dimensionLine, refArray) != null;
     }
 
-    private static ColumnFaceReference CreateStationDetailLineReference(
+    private static IReadOnlyList<ColumnFaceReference> CreateReferenceFamilyLineReferences(
         Document doc,
         ViewSection view,
+        FamilySymbol referenceFamilySymbol,
         XYZ beamStart,
         XYZ beamDir,
         double startProjection,
         double endProjection,
-        double ratio,
         double dimensionZ)
     {
-        double projection = startProjection + (endProjection - startProjection) * ratio;
-        XYZ origin = GetPointAtProjection(beamStart, beamDir, projection, dimensionZ);
-        XYZ lineDirection = XYZ.BasisZ;
-        var detailLine = Line.CreateBound(
-            origin - lineDirection * DetailLineHalfLength,
-            origin + lineDirection * DetailLineHalfLength);
+        var instance = CreateReferenceFamilyInstance(
+            doc,
+            view,
+            referenceFamilySymbol,
+            beamStart,
+            beamDir,
+            startProjection,
+            endProjection,
+            dimensionZ);
 
-        DetailCurve detailCurve = doc.Create.NewDetailCurve(view, detailLine);
-        Reference? reference = detailCurve.GeometryCurve.Reference;
-        if (reference == null)
-            throw new InvalidOperationException("Could not get geometric reference from detail line.");
+        doc.Regenerate();
 
-        return new ColumnFaceReference(reference, origin, projection);
+        var options = new Options
+        {
+            ComputeReferences = true,
+            IncludeNonVisibleObjects = true,
+            View = view
+        };
+
+        double tolerance = doc.Application.ShortCurveTolerance;
+        var references = GetFamilyCurveReferences(
+                instance.get_Geometry(options),
+                Transform.Identity,
+                beamStart,
+                beamDir,
+                startProjection,
+                endProjection,
+                dimensionZ,
+                tolerance)
+            .OrderBy(reference => reference.Projection)
+            .ToList();
+
+        if (references.Count == 0)
+            throw new InvalidOperationException("Could not find geometric line references in the beam segment family instance.");
+
+        return references;
+    }
+
+    private static FamilyInstance CreateReferenceFamilyInstance(
+        Document doc,
+        ViewSection view,
+        FamilySymbol referenceFamilySymbol,
+        XYZ beamStart,
+        XYZ beamDir,
+        double startProjection,
+        double endProjection,
+        double dimensionZ)
+    {
+        if (!referenceFamilySymbol.IsActive)
+        {
+            referenceFamilySymbol.Activate();
+            doc.Regenerate();
+        }
+
+        XYZ start = GetPointAtProjection(beamStart, beamDir, startProjection, dimensionZ);
+        XYZ end = GetPointAtProjection(beamStart, beamDir, endProjection, dimensionZ);
+        var baseline = Line.CreateBound(start, end);
+
+        return doc.Create.NewFamilyInstance(baseline, referenceFamilySymbol, view);
+    }
+
+    private static IEnumerable<ColumnFaceReference> GetFamilyCurveReferences(
+        GeometryElement? geometry,
+        Transform transform,
+        XYZ beamStart,
+        XYZ beamDir,
+        double startProjection,
+        double endProjection,
+        double dimensionZ,
+        double tolerance)
+    {
+        if (geometry == null)
+            yield break;
+
+        foreach (GeometryObject geometryObject in geometry)
+        {
+            if (geometryObject is Curve curve)
+            {
+                Reference? reference = curve.Reference;
+                if (reference == null)
+                    continue;
+
+                Curve transformedCurve = curve.CreateTransformed(transform);
+                if (!IsPerpendicularLine(transformedCurve, beamDir))
+                    continue;
+
+                XYZ point = transformedCurve.Evaluate(0.5, true);
+                double projection = (point - beamStart).DotProduct(beamDir);
+                if (projection < startProjection - tolerance || projection > endProjection + tolerance)
+                    continue;
+
+                XYZ dimensionPoint = GetPointAtProjection(beamStart, beamDir, projection, dimensionZ);
+                yield return new ColumnFaceReference(reference, dimensionPoint, projection);
+                continue;
+            }
+
+            if (geometryObject is GeometryInstance geometryInstance)
+            {
+                Transform nestedTransform = transform.Multiply(geometryInstance.Transform);
+                foreach (var nestedReference in GetFamilyCurveReferences(
+                             geometryInstance.GetSymbolGeometry(),
+                             nestedTransform,
+                             beamStart,
+                             beamDir,
+                             startProjection,
+                             endProjection,
+                             dimensionZ,
+                             tolerance))
+                {
+                    yield return nestedReference;
+                }
+            }
+        }
+    }
+
+    private static bool IsPerpendicularLine(Curve curve, XYZ beamDir)
+    {
+        if (curve is not Line line)
+            return false;
+
+        XYZ direction = (line.GetEndPoint(1) - line.GetEndPoint(0)).Normalize();
+        return Math.Abs(direction.DotProduct(beamDir)) <= PerpendicularLineTolerance;
+    }
+
+    private static FamilySymbol GetOrLoadReferenceFamilySymbol(Document doc)
+    {
+        string familyName = System.IO.Path.GetFileNameWithoutExtension(ReferenceFamilyFileName);
+
+        var symbol = new FilteredElementCollector(doc)
+            .OfClass(typeof(FamilySymbol))
+            .Cast<FamilySymbol>()
+            .FirstOrDefault(s => string.Equals(s.Family.Name, familyName, StringComparison.OrdinalIgnoreCase));
+
+        if (symbol != null)
+            return symbol;
+
+        string referenceFamilyPath = GetReferenceFamilyPath();
+        if (!System.IO.File.Exists(referenceFamilyPath))
+            throw new System.IO.FileNotFoundException("Reference family was not found.", referenceFamilyPath);
+
+        if (!doc.LoadFamily(referenceFamilyPath, out Family family))
+            throw new InvalidOperationException($"Could not load reference family '{referenceFamilyPath}'.");
+
+        foreach (ElementId symbolId in family.GetFamilySymbolIds())
+        {
+            if (doc.GetElement(symbolId) is FamilySymbol familySymbol)
+                return familySymbol;
+        }
+
+        throw new InvalidOperationException($"Reference family '{familyName}' does not contain any symbols.");
+    }
+
+    private static string GetReferenceFamilyPath()
+    {
+        return System.IO.Path.Combine(
+            AppContext.BaseDirectory,
+            ReferenceFamilyRelativePath);
     }
 
     private static List<ColumnDimensionReferences> GetOrderedColumns(
