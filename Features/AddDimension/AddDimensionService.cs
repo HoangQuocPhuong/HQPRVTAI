@@ -8,6 +8,7 @@ public class AddDimensionService : IExternalEventHandler
 {
     private const string ReferenceFamilyFileName = "M_Beam Ref.rfa";
     private const string ReferenceFamilyRelativePath = @"Resources\M_Beam Ref.rfa";
+    private const string ReferenceFamilyResourceName = "HQPRVTAI.Resources.M_Beam_Ref.rfa";
     private const double ParallelFaceTolerance = 0.95;
     private const double PerpendicularLineTolerance = 0.2;
     private const double OneMeterInFeet = 1000.0 / 304.8;
@@ -514,8 +515,9 @@ public class AddDimensionService : IExternalEventHandler
             return symbol;
 
         string referenceFamilyPath = GetReferenceFamilyPath();
-        if (!System.IO.File.Exists(referenceFamilyPath))
-            throw new System.IO.FileNotFoundException("Reference family was not found.", referenceFamilyPath);
+        if (string.IsNullOrWhiteSpace(referenceFamilyPath))
+            throw new InvalidOperationException(
+                $"Reference family was not found. Expected '{ReferenceFamilyRelativePath}' next to the add-in DLL or embedded as '{ReferenceFamilyResourceName}'.");
 
         if (!doc.LoadFamily(referenceFamilyPath, out Family family))
             throw new InvalidOperationException($"Could not load reference family '{referenceFamilyPath}'.");
@@ -531,9 +533,47 @@ public class AddDimensionService : IExternalEventHandler
 
     private static string GetReferenceFamilyPath()
     {
-        return System.IO.Path.Combine(
-            AppContext.BaseDirectory,
-            ReferenceFamilyRelativePath);
+        string? assemblyDirectory = System.IO.Path.GetDirectoryName(
+            typeof(AddDimensionService).Assembly.Location);
+
+        var candidatePaths = new[]
+        {
+            assemblyDirectory == null
+                ? null
+                : System.IO.Path.Combine(assemblyDirectory, ReferenceFamilyRelativePath),
+            System.IO.Path.Combine(AppContext.BaseDirectory, ReferenceFamilyRelativePath),
+            System.IO.Path.Combine(Environment.CurrentDirectory, ReferenceFamilyRelativePath)
+        };
+
+        foreach (string? candidatePath in candidatePaths)
+        {
+            if (!string.IsNullOrWhiteSpace(candidatePath) && System.IO.File.Exists(candidatePath))
+                return candidatePath;
+        }
+
+        return ExtractReferenceFamilyPath();
+    }
+
+    private static string ExtractReferenceFamilyPath()
+    {
+        using System.IO.Stream? resourceStream = typeof(AddDimensionService)
+            .Assembly
+            .GetManifestResourceStream(ReferenceFamilyResourceName);
+
+        if (resourceStream == null)
+            return string.Empty;
+
+        string cacheDirectory = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "HQPRVTAI",
+            "Resources");
+        System.IO.Directory.CreateDirectory(cacheDirectory);
+
+        string targetPath = System.IO.Path.Combine(cacheDirectory, ReferenceFamilyFileName);
+        using var fileStream = System.IO.File.Create(targetPath);
+        resourceStream.CopyTo(fileStream);
+
+        return targetPath;
     }
 
     private static List<ColumnDimensionReferences> GetOrderedColumns(
