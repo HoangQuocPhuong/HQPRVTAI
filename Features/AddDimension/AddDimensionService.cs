@@ -159,7 +159,6 @@ public class AddDimensionService : IExternalEventHandler
         {
             ComputeReferences = true,
             IncludeNonVisibleObjects = false,
-            DetailLevel = ViewDetailLevel.Medium,
             View = view
         };
 
