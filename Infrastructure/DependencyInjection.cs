@@ -1,5 +1,5 @@
 ﻿using HQPRVTAI.Features.BeamLongitudinalSection;
-using HQPRVTAI.Features.AddDimension;
+using HQPRVTAI.Features.AddBeamSectionDimension;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HQPRVTAI.Infrastructure;
@@ -12,7 +12,7 @@ internal static class DependencyInjection
 
         RegisterInfrastructure(services);
         RegisterFeatureBeamLongitudinalSection(services);
-        RegisterFeatureAddDimension(services);
+        RegisterFeatureAddBeamSectionDimension(services);
         // RegisterFeatureXxx(services); ← thêm feature mới tại đây
 
         return services.BuildServiceProvider();
@@ -33,11 +33,11 @@ internal static class DependencyInjection
         services.AddTransient<BeamLongitudinalSectionView>();
     }
 
-    // ── Feature: AddDimension ────────────────────────────────────────
-    private static void RegisterFeatureAddDimension(IServiceCollection services)
+    // ── Feature: AddBeamSectionDimension ────────────────────────────────────────
+    private static void RegisterFeatureAddBeamSectionDimension(IServiceCollection services)
     {
-        services.AddSingleton<AddDimensionService>();
-        services.AddTransient<AddDimensionViewModel>();
-        services.AddTransient<AddDimensionView>();
+        services.AddSingleton<AddBeamSectionDimensionService>();
+        services.AddTransient<AddBeamSectionDimensionViewModel>();
+        services.AddTransient<AddBeamSectionDimensionView>();
     }
 }

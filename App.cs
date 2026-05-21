@@ -2,7 +2,7 @@ using Autodesk.Revit.UI;
 using System.Reflection;
 using HQPRVTAI.Infrastructure;
 using HQPRVTAI.Features.BeamLongitudinalSection;
-using HQPRVTAI.Features.AddDimension;
+using HQPRVTAI.Features.AddBeamSectionDimension;
 
 namespace HQPRVTAI
 {
@@ -11,7 +11,7 @@ namespace HQPRVTAI
         private const string TabName = "HQPRVTAI";
 
         private const string PanelName1 = "Beam Longitudinal Section View";
-        private const string PanelName2 = "Add Dimension";
+        private const string PanelName2 = "Add Beam Section Dimension";
 
         public static IServiceProvider? Services { get; private set; }
 
@@ -53,10 +53,10 @@ namespace HQPRVTAI
             });
 
             panel.AddItem(new PushButtonData(
-                name: nameof(AddDimensionShow),
-                text: "Add\nDimension",
+                name: nameof(AddBeamSectionDimensionShow),
+                text: "Add Beam\nSection Dim",
                 assemblyName: dll,
-                className: typeof(AddDimensionShow).FullName!)
+                className: typeof(AddBeamSectionDimensionShow).FullName!)
             {
                 ToolTip = "Tạo section view dọc theo dầm đã chọn.",
                 LongDescription = "Chọn dầm → nhấn nút → điều chỉnh thông số trong dialog → xác nhận."
