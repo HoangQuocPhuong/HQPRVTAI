@@ -30,44 +30,49 @@ public class AddBeamSectionDimensionService : IExternalEventHandler
             var beam = _revitRepositoryQuery.PickBeam(uidoc);
             if (beam == null) return;
 
-            ElementId typeId = beam.GetTypeId();
-
-            Element? typeElem = doc.GetElement(typeId);
-
-            double b = GetParamValue(typeElem, "b");
-
-            double h = GetParamValue(typeElem, "h");
-
-            if (beam.Location is not LocationCurve { Curve: Line line })
+            if (beam.Location is not LocationCurve { Curve: Line beamLine })
+            {
+                TaskDialog.Show("Error", "Beam location is not a straight line.");
                 return;
+            }
 
-            var direction = (line.GetEndPoint(1) - line.GetEndPoint(0)).Normalize();
-            var firstPoint = line.GetEndPoint(0);
-            var lastPoint = line.GetEndPoint(1);
-            var midpoint = line.Evaluate(0.5, true);
+            ViewSection? sectionView = GetActiveSectionView(doc);
+            if (sectionView == null)
+            {
+                TaskDialog.Show("Error", "Active view must be a non-template section view.");
+                return;
+            }
 
-            using var t = new Transaction(doc, "Add Beam Section Dimension");
-            t.Start();
-                    
-            t.Commit();
+            BoundingBoxXYZ? beamBox = beam.get_BoundingBox(sectionView);
+            if (beamBox == null)
+            {
+                TaskDialog.Show("Error", "Could not read beam bounding box in active section view.");
+                return;
+            }
+
+            TaskDialog.Show(
+                "Add Beam Section Dimension",
+                $"Step 2 OK.{Environment.NewLine}" +
+                $"Beam length: {beamLine.Length:0.###} ft{Environment.NewLine}" +
+                $"Top dim Z: {beamBox.Max.Z:0.###}{Environment.NewLine}" +
+                $"Bottom dim Z: {beamBox.Min.Z:0.###}");
         }
-        catch
+        catch (Autodesk.Revit.Exceptions.OperationCanceledException)
         {
             // User cancelled.
+        }
+        catch (Exception ex)
+        {
+            TaskDialog.Show("Error", $"Unexpected error: {ex.Message}");
         }
     }
 
     public string GetName() => "Add Beam Section Dimension";
-    private static double GetParamValue(Element? elem, string paramName)
-    {
-        if (elem == null)
-            return 0;
 
-        Parameter? param = elem.LookupParameter(paramName);
-        if (param != null && param.StorageType == StorageType.Double)
-        {
-            return param.AsDouble();
-        }
-        return 0;
+    private static ViewSection? GetActiveSectionView(Document doc)
+    {
+        return doc.ActiveView is ViewSection sectionView && !sectionView.IsTemplate
+            ? sectionView
+            : null;
     }
 }
