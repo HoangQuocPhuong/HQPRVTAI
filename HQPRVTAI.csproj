@@ -26,10 +26,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<None Include="Resources\M_Beam Ref.rfa">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-		</None>
-		<EmbeddedResource Include="Resources\M_Beam Ref.rfa">
+		<EmbeddedResource Include="Resources\M_Beam_Ref.rfa">
 			<LogicalName>HQPRVTAI.Resources.M_Beam_Ref.rfa</LogicalName>
 		</EmbeddedResource>
 	</ItemGroup>

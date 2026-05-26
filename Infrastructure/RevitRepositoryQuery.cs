@@ -203,6 +203,8 @@ namespace HQPRVTAI.Infrastructure
                 .OfClass(typeof(ViewFamilyType))
                 .Cast<ViewFamilyType>()
                 .FirstOrDefault(v => v.ViewFamily == ViewFamily.Section);
+
+
     }
 
     public class DelegateSelectionFilter : ISelectionFilter
