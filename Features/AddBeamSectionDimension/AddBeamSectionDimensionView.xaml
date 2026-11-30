@@ -1,7 +1,7 @@
 <Window x:Class="HQPRVTAI.Features.AddBeamSectionDimension.AddBeamSectionDimensionView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Add Aligned Dimension"
+        Title="Dim dầm"
         Width="400">
 
     <Window.Resources>
@@ -18,15 +18,42 @@
 
     <StackPanel Margin="{StaticResource DialogPadding}">
         <TextBlock Style="{StaticResource DialogTitle}"
-                   Text="Add Aligned Dimension"/>
+                   Text="Dim dầm"/>
         <TextBlock Style="{StaticResource DialogHint}"
-                   Margin="0,4,0,20"
-                   Text="Open a longitudinal section of the beam, click the button, then pick the beam. A chained dimension is added to the faces of each column it frames into and to any free beam end."/>
+                   Margin="0,4,0,16"
+                   Text="Mở mặt cắt dọc dầm, chọn loại dim rồi nhấn nút và chọn một hoặc nhiều dầm. Dim bám vào mặt cột và mặt dầm thật, nên tự cập nhật khi cột hoặc dầm thay đổi."/>
+
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <TextBlock Style="{StaticResource SectionTitle}"
+                           Text="Loại dim"/>
+                <CheckBox Style="{StaticResource OptionCheckBox}"
+                          Content="Dim _chi tiết (mặt cột, nhịp thông thủy, đầu consol)"
+                          IsChecked="{Binding DimChain}"
+                          Margin="0,0,0,4"/>
+                <CheckBox Style="{StaticResource OptionCheckBox}"
+                          Content="Dim _tổng (mép ngoài tới mép ngoài)"
+                          IsChecked="{Binding DimOverall}"
+                          Margin="0,0,0,4"/>
+                <CheckBox Style="{StaticResource OptionCheckBox}"
+                          Content="Dim chiều ca_o dầm"
+                          IsChecked="{Binding DimHeight}"
+                          Margin="0,0,0,12"/>
+
+                <Label Style="{StaticResource FieldLabel}"
+                       Target="{Binding ElementName=OffsetBox}"
+                       Content="_Khoảng cách dim tới đáy dầm (mm trên giấy)"/>
+                <TextBox x:Name="OffsetBox"
+                         Style="{StaticResource InputBox}"
+                         Text="{Binding OffsetMmText, UpdateSourceTrigger=PropertyChanged, ValidatesOnDataErrors=True}"
+                         ToolTip="Nhân với tỉ lệ view để ra khoảng cách thực (≥ 0)"/>
+            </StackPanel>
+        </Border>
 
         <Button Style="{StaticResource PrimaryButton}"
                 HorizontalAlignment="Stretch"
                 IsDefault="True"
-                Content="_Add Dimension"
+                Content="_Chọn dầm và dim"
                 Command="{Binding AddDimensionCommand}"/>
     </StackPanel>
 </Window>

@@ -8,7 +8,7 @@ namespace HQPRVTAI.Infrastructure
     public interface IRevitRepositoryQuery
     {
         IReadOnlyList<FamilyInstance> GetAllBeams(Document doc);
-        IReadOnlyList<FamilyInstance>? PickBeams(UIDocument uiDoc);
+        IReadOnlyList<FamilyInstance>? PickBeams(UIDocument uiDoc, string? prompt = null);
         FamilyInstance? PickBeam(UIDocument uiDoc);
         IReadOnlyList<FamilyInstance> GetAllColumns(Document doc);
         IReadOnlyList<FamilyInstance>? PickColumns(UIDocument uiDoc);
@@ -31,7 +31,7 @@ namespace HQPRVTAI.Infrastructure
                 .Where(fi => fi.StructuralType == StructuralType.Beam)
                 .ToList();
 
-        public IReadOnlyList<FamilyInstance>? PickBeams(UIDocument uiDoc)
+        public IReadOnlyList<FamilyInstance>? PickBeams(UIDocument uiDoc, string? prompt = null)
         {
             try
             {
@@ -41,7 +41,7 @@ namespace HQPRVTAI.Infrastructure
 
                 IList<Reference> refs = uiDoc.Selection.PickObjects(
                     ObjectType.Element, filter,
-                    "Chọn các dầm cần tạo section, nhấn Finish khi xong");
+                    prompt ?? "Chọn các dầm cần tạo section, nhấn Finish khi xong");
 
                 return refs
                     .Select(r => uiDoc.Document.GetElement(r))
