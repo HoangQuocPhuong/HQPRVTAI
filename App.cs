@@ -59,8 +59,9 @@ namespace HQPRVTAI
                 assemblyName: dll,
                 className: typeof(AddBeamSectionDimensionShow).FullName!)
             {
-                ToolTip = "Tạo section view dọc theo dầm đã chọn.",
-                LongDescription = "Chọn dầm → nhấn nút → điều chỉnh thông số trong dialog → xác nhận."
+                ToolTip = "Đo kích thước dầm trong mặt cắt dọc: mặt cột và đầu dầm.",
+                LongDescription = "Mở mặt cắt dọc dầm → nhấn nút → nhấn Add Dimension → chọn dầm. " +
+                                  "Tạo một chuỗi dim tới các mặt cột mà dầm đi qua và đầu dầm tự do (consol)."
             });
 
             panel.AddItem(new PushButtonData(

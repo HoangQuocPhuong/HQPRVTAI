@@ -21,7 +21,7 @@
                    Text="Add Aligned Dimension"/>
         <TextBlock Style="{StaticResource DialogHint}"
                    Margin="0,4,0,20"
-                   Text="Click the button below to add an aligned dimension between two selected faces or edges."/>
+                   Text="Open a longitudinal section of the beam, click the button, then pick the beam. A chained dimension is added to the faces of each column it frames into and to any free beam end."/>
 
         <Button Style="{StaticResource PrimaryButton}"
                 HorizontalAlignment="Stretch"
