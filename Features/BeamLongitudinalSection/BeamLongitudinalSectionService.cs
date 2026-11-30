@@ -6,92 +6,118 @@ namespace HQPRVTAI.Features.BeamLongitudinalSection;
 
 public class BeamLongitudinalSectionService : IExternalEventHandler
 {
+    private const string DialogTitle = "Tạo Section Dọc Dầm";
+
     private readonly ExternalEvent _event;
     private readonly IRevitRepositoryQuery _revitRepositoryQuery;
+    private readonly BeamLongitudinalSectionModel _model;
 
-    public BeamLongitudinalSectionService(IRevitRepositoryQuery revitRepositoryQuery)
+    private BeamLongitudinalSectionRequest? _pendingRequest;
+
+    public BeamLongitudinalSectionService(
+        IRevitRepositoryQuery revitRepositoryQuery,
+        BeamLongitudinalSectionModel model)
     {
         _revitRepositoryQuery = revitRepositoryQuery;
+        _model = model;
         _event = ExternalEvent.Create(this);
     }
 
-    public void Raise()
+    /// <summary>Queue a request from the dialog and ask Revit to run Execute().</summary>
+    public void Raise(BeamLongitudinalSectionRequest request)
     {
+        _pendingRequest = request ?? throw new ArgumentNullException(nameof(request));
         _event.Raise();
     }
 
     public void Execute(UIApplication app)
     {
-        var uidoc = app.ActiveUIDocument;
-        var doc = uidoc.Document;
+        var request = _pendingRequest;
+        _pendingRequest = null;
 
         try
         {
-            var beam = _revitRepositoryQuery.PickBeam(uidoc);
-            if (beam == null) return;
-
-            ElementId typeId = beam.GetTypeId();
-
-            Element? typeElem = doc.GetElement(typeId);
-
-            double b = GetParamValue(typeElem, "b");
-
-            double h = GetParamValue(typeElem, "h");
-
-            if (beam.Location is not LocationCurve { Curve: Line line })
-                return;
-
-            var direction = (line.GetEndPoint(1) - line.GetEndPoint(0)).Normalize();
-            var midpoint = line.Evaluate(0.5, true);
-
-            // Vector vuông góc để tạo section
-            var up = XYZ.BasisZ;
-            var viewDir = direction.CrossProduct(up).Normalize();
-
-            var transform = Transform.Identity;
-            transform.Origin = midpoint;
-            transform.BasisX = direction;
-            transform.BasisY = up;
-            transform.BasisZ = viewDir;
-
-            double offset = 1000 / 304.8;
-            double halfLength = line.Length / 2;
-
-            var box = new BoundingBoxXYZ
+            if (request is null || request.BeamIds.Count == 0)
             {
-                Transform = transform,
-                Min = new XYZ(-halfLength - offset, -h - offset, 0),
-                Max = new XYZ(halfLength + offset, offset, b / 2)
-            };
+                TaskDialog.Show(DialogTitle, "Chưa có dầm nào được chọn.");
+                return;
+            }
+
+            var uidoc = app.ActiveUIDocument;
+            if (uidoc is null)
+            {
+                TaskDialog.Show(DialogTitle, "Không có tài liệu nào đang mở.");
+                return;
+            }
+
+            var doc = uidoc.Document;
 
             var viewType = _revitRepositoryQuery.GetSectionViewFamilyType(doc);
-            if (viewType == null) return;
+            if (viewType is null)
+            {
+                TaskDialog.Show(DialogTitle, "Không tìm thấy View Family Type kiểu Section trong dự án.");
+                return;
+            }
 
-            using var t = new Transaction(doc, "Create Beam Section");
-            t.Start();
+            var skipped = new List<string>();
+            int created = 0;
 
-            ViewSection.CreateSection(doc, viewType.Id, box);
+            using (var t = new Transaction(doc, "Create Beam Longitudinal Sections"))
+            {
+                t.Start();
 
-            t.Commit();
+                foreach (long id in request.BeamIds)
+                {
+                    if (doc.GetElement(new ElementId(id)) is not FamilyInstance beam)
+                    {
+                        skipped.Add($"{id}: không còn tồn tại trong mô hình");
+                        continue;
+                    }
+
+                    var box = _model.Build(beam, request.ExtendMm, request.MinDepthMm);
+                    if (box is null)
+                    {
+                        skipped.Add($"{id}: dầm không thẳng hoặc gần thẳng đứng");
+                        continue;
+                    }
+
+                    try
+                    {
+                        ViewSection.CreateSection(doc, viewType.Id, box);
+                        created++;
+                    }
+                    catch (Autodesk.Revit.Exceptions.ArgumentException ex)
+                    {
+                        skipped.Add($"{id}: {ex.Message}");
+                    }
+                }
+
+                if (created > 0)
+                    t.Commit();
+                else
+                    t.RollBack();
+            }
+
+            ShowSummary(created, skipped);
         }
-        catch
+        catch (Autodesk.Revit.Exceptions.OperationCanceledException)
         {
-            // User cancelled.
+            // Người dùng huỷ thao tác.
+        }
+        catch (Exception ex)
+        {
+            TaskDialog.Show(DialogTitle, $"Lỗi không mong muốn khi tạo section:\n{ex.Message}");
         }
     }
 
-    public string GetName() => "Create Beam Section";
+    public string GetName() => "Create Beam Longitudinal Section";
 
-    private static double GetParamValue(Element? elem, string paramName)
+    private static void ShowSummary(int created, IReadOnlyList<string> skipped)
     {
-        if (elem == null)
-            return 0;
+        if (skipped.Count == 0) return; // Thành công hết: không làm phiền người dùng.
 
-        Parameter? param = elem.LookupParameter(paramName);
-        if (param != null && param.StorageType == StorageType.Double)
-        {
-            return param.AsDouble();
-        }
-        return 0;
+        var text = $"Đã tạo {created} section.\nBỏ qua {skipped.Count} dầm:\n- "
+                   + string.Join("\n- ", skipped);
+        TaskDialog.Show(DialogTitle, text);
     }
 }
