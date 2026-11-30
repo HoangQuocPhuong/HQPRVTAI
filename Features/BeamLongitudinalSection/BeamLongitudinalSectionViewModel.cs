@@ -1,11 +1,13 @@
 using HQPRVTAI.Infrastructure;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 
 namespace HQPRVTAI.Features.BeamLongitudinalSection;
 
-public class BeamLongitudinalSectionViewModel : BaseViewModel
+public class BeamLongitudinalSectionViewModel : BaseViewModel, IDataErrorInfo
 {
     private readonly BeamLongitudinalSectionService _service;
 
@@ -16,29 +18,55 @@ public class BeamLongitudinalSectionViewModel : BaseViewModel
 
     public int BeamCount => BeamRows.Count;
 
+    // The TextBoxes bind to these strings, not to the doubles. When text can't be parsed,
+    // WPF would otherwise keep the last valid double and the Run button would stay enabled.
+    private string _extendMmText = "1000";
+    private string _minDepthMmText = "600";
+
     /// <summary>Mở rộng mỗi phía (mm). Must be 0 or more.</summary>
-    public double ExtendMm
+    public double ExtendMm => _extendMm;
+
+    /// <summary>Chiều sâu tối thiểu (mm). Must be greater than 0.</summary>
+    public double MinDepthMm => _minDepthMm;
+
+    public string ExtendMmText
     {
-        get => _extendMm;
+        get => _extendMmText;
         set
         {
-            if (_extendMm.Equals(value)) return;
-            _extendMm = value;
+            if (_extendMmText == value) return;
+            _extendMmText = value;
+            _extendMm = TryParse(value, out double v) ? v : double.NaN;
+            OnPropertyChanged(nameof(ExtendMmText));
             OnPropertyChanged(nameof(ExtendMm));
         }
     }
 
-    /// <summary>Chiều sâu tối thiểu (mm). Must be greater than 0.</summary>
-    public double MinDepthMm
+    public string MinDepthMmText
     {
-        get => _minDepthMm;
+        get => _minDepthMmText;
         set
         {
-            if (_minDepthMm.Equals(value)) return;
-            _minDepthMm = value;
+            if (_minDepthMmText == value) return;
+            _minDepthMmText = value;
+            _minDepthMm = TryParse(value, out double v) ? v : double.NaN;
+            OnPropertyChanged(nameof(MinDepthMmText));
             OnPropertyChanged(nameof(MinDepthMm));
         }
     }
+
+    public string Error => string.Empty;
+
+    public string this[string columnName] => columnName switch
+    {
+        nameof(ExtendMmText) when !(IsFinite(ExtendMm) && ExtendMm >= 0) => "Nhập một số ≥ 0.",
+        nameof(MinDepthMmText) when !(IsFinite(MinDepthMm) && MinDepthMm > 0) => "Nhập một số > 0.",
+        _ => string.Empty
+    };
+
+    private static bool TryParse(string? text, out double value) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value) ||
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
 
     public ICommand RunCommand { get; }
     public ICommand CancelCommand { get; }

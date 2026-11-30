@@ -66,7 +66,7 @@
                            Content="_Mở rộng mỗi phía (mm)"/>
                     <TextBox x:Name="ExtendBox"
                              Style="{StaticResource InputBox}"
-                             Text="{Binding ExtendMm, UpdateSourceTrigger=PropertyChanged}"
+                             Text="{Binding ExtendMmText, UpdateSourceTrigger=PropertyChanged, ValidatesOnDataErrors=True}"
                              ToolTip="Mở rộng section theo chiều dọc và chiều cao dầm (≥ 0)"/>
                 </StackPanel>
 
@@ -76,7 +76,7 @@
                            Content="_Chiều sâu tối thiểu (mm)"/>
                     <TextBox x:Name="MinDepthBox"
                              Style="{StaticResource InputBox}"
-                             Text="{Binding MinDepthMm, UpdateSourceTrigger=PropertyChanged}"
+                             Text="{Binding MinDepthMmText, UpdateSourceTrigger=PropertyChanged, ValidatesOnDataErrors=True}"
                              ToolTip="Chiều sâu cắt tối thiểu theo phương vuông góc dầm (&gt; 0)"/>
                 </StackPanel>
             </Grid>
