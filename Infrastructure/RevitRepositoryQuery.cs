@@ -20,6 +20,7 @@ namespace HQPRVTAI.Infrastructure
     public sealed class RevitRepositoryQuery : IRevitRepositoryQuery
     {
         private const double BoundingBoxTolerance = 1.0 / 304.8; // 1 mm, Revit internal feet.
+        private const double ColumnProjectionTolerance = 1000.0 / 304.8; // 1 m, Revit internal feet.
 
         public IReadOnlyList<FamilyInstance> GetAllBeams(Document doc) =>
             new FilteredElementCollector(doc)
@@ -123,7 +124,11 @@ namespace HQPRVTAI.Infrastructure
                     XYZ vecToCol = colPoint - beamStart;
                     double projection = vecToCol.DotProduct(beamDir);
 
-                    if (projection >= 0 && projection <= beamLength)
+                    // Beams are usually drawn column centre to column centre, so an end
+                    // column sits at projection ~0 or ~beamLength. Allow a margin so rounding
+                    // or a beam drawn to the column face does not drop that column.
+                    if (projection >= -ColumnProjectionTolerance &&
+                        projection <= beamLength + ColumnProjectionTolerance)
                     {
                         intersectingColumns.Add((column, projection));
                     }

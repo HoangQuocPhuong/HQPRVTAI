@@ -4,7 +4,10 @@ namespace HQPRVTAI.Features.BeamLongitudinalSection;
 
 public partial class BeamLongitudinalSectionView : Window
 {
-    private BeamLongitudinalSectionViewModel _viewModel;
+    private readonly BeamLongitudinalSectionViewModel _viewModel;
+
+    public BeamLongitudinalSectionViewModel ViewModel => _viewModel;
+
     public BeamLongitudinalSectionView(BeamLongitudinalSectionViewModel viewModel)
     {
         InitializeComponent();

@@ -3,6 +3,7 @@ using System.Reflection;
 using HQPRVTAI.Infrastructure;
 using HQPRVTAI.Features.BeamLongitudinalSection;
 using HQPRVTAI.Features.AddBeamSectionDimension;
+using HQPRVTAI.Features.BeamRebarTag;
 
 namespace HQPRVTAI
 {
@@ -58,8 +59,19 @@ namespace HQPRVTAI
                 assemblyName: dll,
                 className: typeof(AddBeamSectionDimensionShow).FullName!)
             {
-                ToolTip = "Tạo section view dọc theo dầm đã chọn.",
-                LongDescription = "Chọn dầm → nhấn nút → điều chỉnh thông số trong dialog → xác nhận."
+                ToolTip = "Đo kích thước dầm trong mặt cắt dọc: mặt cột và đầu dầm.",
+                LongDescription = "Mở mặt cắt dọc dầm → nhấn nút → nhấn Add Dimension → chọn dầm. " +
+                                  "Tạo một chuỗi dim tới các mặt cột mà dầm đi qua và đầu dầm tự do (consol)."
+            });
+
+            panel.AddItem(new PushButtonData(
+                name: nameof(BeamRebarTagShow),
+                text: "Beam\nRebar Tag",
+                assemblyName: dll,
+                className: typeof(BeamRebarTagShow).FullName!)
+            {
+                ToolTip = "Tag thép dọc và thép đai của dầm trong view hiện hành.",
+                LongDescription = "Tự load family M_Rebar_Tag từ add-in nếu project chưa có → chọn dầm → tag."
             });
 
             // ── Thêm feature mới: panel.AddItem(...) tại đây ──────────────────
