@@ -2,50 +2,45 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Tag thép dầm"
-        Width="400" SizeToContent="Height"
-        ResizeMode="NoResize"
-        WindowStartupLocation="CenterScreen"
-        Background="#F5F5F5">
+        Width="400">
 
     <Window.Resources>
-        <SolidColorBrush x:Key="AccentBrush"   Color="#2962FF"/>
-        <SolidColorBrush x:Key="TextPrimary"   Color="#212121"/>
-        <SolidColorBrush x:Key="TextSecondary" Color="#757575"/>
-
-        <Style x:Key="PrimaryButton" TargetType="Button">
-            <Setter Property="Background"      Value="{StaticResource AccentBrush}"/>
-            <Setter Property="Foreground"      Value="White"/>
-            <Setter Property="FontSize"        Value="13"/>
-            <Setter Property="FontWeight"      Value="SemiBold"/>
-            <Setter Property="Padding"         Value="24,10"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Cursor"          Value="Hand"/>
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/HQPRVTAI;component/Infrastructure/Theme/HqTheme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Window.Resources>
 
-    <StackPanel Margin="24">
-        <TextBlock Text="Tag thép dầm"
-                   FontSize="16"
-                   FontWeight="SemiBold"
-                   Foreground="{StaticResource TextPrimary}"
-                   Margin="0,0,0,8"/>
+    <Window.Style>
+        <StaticResource ResourceKey="DialogWindow"/>
+    </Window.Style>
 
-        <TextBlock Text="Load family M_Rebar_Tag vào project (nếu chưa có), sau đó chọn dầm để tag thép trong view hiện hành."
-                   FontSize="12"
-                   Foreground="{StaticResource TextSecondary}"
-                   TextWrapping="Wrap"
-                   Margin="0,0,0,12"/>
+    <StackPanel Margin="{StaticResource DialogPadding}">
+        <TextBlock Style="{StaticResource DialogTitle}"
+                   Text="Tag thép dầm"/>
+        <TextBlock Style="{StaticResource DialogHint}"
+                   Margin="0,4,0,16"
+                   Text="Load family M_Rebar_Tag vào project (nếu chưa có), sau đó chọn dầm để tag thép trong view hiện hành."/>
 
-        <CheckBox Content="Thép dọc"
-                  IsChecked="{Binding TagLongitudinal}"
-                  Margin="0,0,0,6"/>
-        <CheckBox Content="Thép đai"
-                  IsChecked="{Binding TagStirrups}"
-                  Margin="0,0,0,16"/>
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <TextBlock Style="{StaticResource SectionTitle}"
+                           Text="Loại thép cần tag"/>
+                <CheckBox Style="{StaticResource OptionCheckBox}"
+                          Content="Thép _dọc"
+                          IsChecked="{Binding TagLongitudinal}"
+                          Margin="0,0,0,4"/>
+                <CheckBox Style="{StaticResource OptionCheckBox}"
+                          Content="Thép đ_ai"
+                          IsChecked="{Binding TagStirrups}"/>
+            </StackPanel>
+        </Border>
 
-        <Button Content="Chọn dầm và tag"
-                Style="{StaticResource PrimaryButton}"
-                Command="{Binding TagCommand}"
-                Height="40"/>
+        <Button Style="{StaticResource PrimaryButton}"
+                HorizontalAlignment="Stretch"
+                IsDefault="True"
+                Content="_Chọn dầm và tag"
+                Command="{Binding TagCommand}"/>
     </StackPanel>
 </Window>
