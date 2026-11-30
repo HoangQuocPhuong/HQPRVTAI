@@ -29,6 +29,9 @@
 		<EmbeddedResource Include="Resources\M_Beam_Ref.rfa">
 			<LogicalName>HQPRVTAI.Resources.M_Beam_Ref.rfa</LogicalName>
 		</EmbeddedResource>
+		<EmbeddedResource Include="Resources\M_Rebar_Tag.rfa">
+			<LogicalName>HQPRVTAI.Resources.M_Rebar_Tag.rfa</LogicalName>
+		</EmbeddedResource>
 	</ItemGroup>
 
 </Project>

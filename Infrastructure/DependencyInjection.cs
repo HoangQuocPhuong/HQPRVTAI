@@ -1,5 +1,6 @@
 ﻿using HQPRVTAI.Features.BeamLongitudinalSection;
 using HQPRVTAI.Features.AddBeamSectionDimension;
+using HQPRVTAI.Features.BeamRebarTag;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HQPRVTAI.Infrastructure;
@@ -13,6 +14,7 @@ internal static class DependencyInjection
         RegisterInfrastructure(services);
         RegisterFeatureBeamLongitudinalSection(services);
         RegisterFeatureAddBeamSectionDimension(services);
+        RegisterFeatureBeamRebarTag(services);
         // RegisterFeatureXxx(services); ← thêm feature mới tại đây
 
         return services.BuildServiceProvider();
@@ -39,5 +41,13 @@ internal static class DependencyInjection
         services.AddSingleton<AddBeamSectionDimensionService>();
         services.AddTransient<AddBeamSectionDimensionViewModel>();
         services.AddTransient<AddBeamSectionDimensionView>();
+    }
+
+    // ── Feature: BeamRebarTag ───────────────────────────────────────────────────
+    private static void RegisterFeatureBeamRebarTag(IServiceCollection services)
+    {
+        services.AddSingleton<BeamRebarTagService>();
+        services.AddTransient<BeamRebarTagViewModel>();
+        services.AddTransient<BeamRebarTagView>();
     }
 }
