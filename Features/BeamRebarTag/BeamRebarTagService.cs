@@ -20,6 +20,9 @@ public class BeamRebarTagService : IExternalEventHandler
     public bool TagLongitudinal { get; set; } = true;
     public bool TagStirrups { get; set; } = true;
 
+    // Lỗi đầu tiên Revit trả về khi tag, để báo cho người dùng biết vì sao có thanh không tag được.
+    private string? _lastTagError;
+
     public BeamRebarTagService(IRevitRepositoryQuery revitRepositoryQuery)
     {
         _revitRepositoryQuery = revitRepositoryQuery;
@@ -104,10 +107,15 @@ public class BeamRebarTagService : IExternalEventHandler
             }
 
             // 2. Đặt tag.
+            _lastTagError = null;
             int created = PlaceTags(doc, view, beamBox, rebars, tagType.Id);
 
             trans.Commit();
-            TaskDialog.Show("Tag thép dầm", $"Đã tag {created}/{rebars.Count} thanh thép.");
+
+            string result = $"Đã tag {created}/{rebars.Count} thanh thép.";
+            if (created < rebars.Count && _lastTagError != null)
+                result += $"\n\nMột số thanh không tag được trong view này. Lỗi Revit: {_lastTagError}";
+            TaskDialog.Show("Tag thép dầm", result);
         }
         catch (Autodesk.Revit.Exceptions.OperationCanceledException)
         {
@@ -160,7 +168,7 @@ public class BeamRebarTagService : IExternalEventHandler
     /// Thép dọc trên → tag phía trên dầm. Thép dọc dưới và thép đai → tag phía dưới dầm.
     /// Các tag cùng phía được xếp so le để không chồng lên nhau.
     /// </summary>
-    private static int PlaceTags(Document doc, View view, BoundingBoxXYZ beamBox, List<Rebar> rebars, ElementId tagTypeId)
+    private int PlaceTags(Document doc, View view, BoundingBoxXYZ beamBox, List<Rebar> rebars, ElementId tagTypeId)
     {
         XYZ up = view.UpDirection;
         double scale = Math.Max(view.Scale, 1);
@@ -207,19 +215,98 @@ public class BeamRebarTagService : IExternalEventHandler
         return created;
     }
 
-    private static bool CreateTag(Document doc, View view, Rebar rebar, ElementId tagTypeId, XYZ headPosition)
+    /// <summary>
+    /// Tag một thanh thép. Revit báo "The reference can not be tagged" (referenceToTag) khi thanh thép
+    /// bị bê tông che trong view (không bật View Unobscured) hoặc khi reference của cả bộ thép không tag được.
+    /// Thử lần lượt: reference của element → bật Unobscured trong view rồi thử lại → reference hình học của thanh.
+    /// Mỗi lần thử nằm trong SubTransaction để lần thất bại không để lại gì trong model.
+    /// </summary>
+    private bool CreateTag(Document doc, View view, Rebar rebar, ElementId tagTypeId, XYZ headPosition)
     {
+        if (TryCreateTag(doc, view, new Reference(rebar), tagTypeId, headPosition))
+            return true;
+
+        if (!rebar.IsUnobscuredInView(view))
+        {
+            using SubTransaction st = new(doc);
+            st.Start();
+            try
+            {
+                rebar.SetUnobscuredInView(view, true);
+                doc.Regenerate();
+                if (TryCreateTag(doc, view, new Reference(rebar), tagTypeId, headPosition))
+                {
+                    st.Commit();
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                _lastTagError ??= ex.Message;
+            }
+            st.RollBack();
+        }
+
+        foreach (Reference geometryRef in GetGeometryReferences(rebar, view))
+        {
+            if (TryCreateTag(doc, view, geometryRef, tagTypeId, headPosition))
+                return true;
+        }
+
+        return false;
+    }
+
+    private bool TryCreateTag(Document doc, View view, Reference reference, ElementId tagTypeId, XYZ headPosition)
+    {
+        using SubTransaction st = new(doc);
+        st.Start();
         try
         {
             IndependentTag tag = IndependentTag.Create(
-                doc, tagTypeId, view.Id, new Reference(rebar),
+                doc, tagTypeId, view.Id, reference,
                 true, TagOrientation.Horizontal, headPosition);
-            return tag != null;
+            if (tag != null)
+            {
+                st.Commit();
+                return true;
+            }
         }
-        catch
+        catch (Exception ex)
         {
-            // Một số thanh không tag được trong view này (ví dụ bị khuất) → bỏ qua.
-            return false;
+            _lastTagError ??= ex.Message;
+        }
+
+        st.RollBack();
+        return false;
+    }
+
+    /// <summary>Reference của các đường tâm thanh thép trong view (dùng khi tag cả element không được).</summary>
+    private static IEnumerable<Reference> GetGeometryReferences(Rebar rebar, View view)
+    {
+        var options = new Options { View = view, ComputeReferences = true };
+        GeometryElement? geometry = rebar.get_Geometry(options);
+        if (geometry == null) yield break;
+
+        foreach (GeometryObject obj in Flatten(geometry))
+        {
+            if (obj is Curve { Reference: not null } curve)
+                yield return curve.Reference;
+        }
+    }
+
+    private static IEnumerable<GeometryObject> Flatten(GeometryElement geometry)
+    {
+        foreach (GeometryObject obj in geometry)
+        {
+            if (obj is GeometryInstance instance)
+            {
+                foreach (GeometryObject inner in Flatten(instance.GetInstanceGeometry()))
+                    yield return inner;
+            }
+            else
+            {
+                yield return obj;
+            }
         }
     }
 
